@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# One-time bootstrap for a clean Rocky Linux workstation.
+# One-time bootstrap for a clean Ubuntu/Debian or Rocky/RHEL workstation.
 
 set -Eeuo pipefail
 
@@ -21,16 +21,18 @@ readonly BENCHMARKS_JAR="$TOOLS_DIRECTORY/benchmarks.jar"
 SKIP_SYSTEM_PACKAGES=false
 SKIP_VTUNE_SELF_CHECK=false
 ROOT_COMMAND=()
+PACKAGE_FAMILY=''
 
 show_usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
 Install and verify everything required by Compile-Build-Divine-Bubo.sh on
-Rocky Linux. Run this once from any directory; it is safe to run again.
+Ubuntu/Debian or Rocky/RHEL-family Linux. Run this once from any directory;
+it is safe to run again.
 
 Options:
-    --skip-system-packages    Do not use dnf or change system settings
+    --skip-system-packages    Do not use apt-get/dnf or change system settings
     --skip-vtune-self-check   Skip the VTune hardware Hotspots check
     -h, --help                Show this help
 EOF
@@ -68,30 +70,24 @@ select_privilege_command() {
 }
 
 validate_platform() {
-    local distribution_id=''
-
     [[ $(uname -s) == Linux ]] || die 'This installer supports Linux only'
     [[ $(uname -m) == x86_64 ]] || \
         die 'The bundled async-profiler and JNI library require x86_64'
 
-    if [[ -r /etc/os-release ]]; then
-        # shellcheck disable=SC1091
-        source /etc/os-release
-        distribution_id=${ID:-}
-    fi
-
-    case "$distribution_id" in
-        rocky|rhel|almalinux|centos)
-            ;;
-        *)
-            die "Expected Rocky/RHEL-family Linux, found: ${distribution_id:-unknown}"
-            ;;
-    esac
-
-    command -v dnf >/dev/null 2>&1 || die 'dnf is required'
+    PACKAGE_FAMILY=$(detect_package_family) || \
+        die 'Automatic installation requires apt-get on an Ubuntu/Debian-family host or dnf on a Rocky/RHEL-family host'
 }
 
-install_system_packages() {
+configure_vtune_kernel_settings() {
+    printf '%s\n' \
+        'kernel.perf_event_paranoid = 1' \
+        'kernel.kptr_restrict = 0' | \
+        "${ROOT_COMMAND[@]}" tee \
+            /etc/sysctl.d/99-gt-ecosystem-vtune.conf >/dev/null
+    "${ROOT_COMMAND[@]}" sysctl --system
+}
+
+install_dnf_system_packages() {
     local installed_vtune_version=''
     local repository_file=/etc/yum.repos.d/oneAPI.repo
     local repository_contents
@@ -167,13 +163,119 @@ install_system_packages() {
     rpm -q --qf '%{VERSION}-%{RELEASE}\n' intel-oneapi-vtune | \
         grep -Fxq "$VTUNE_PACKAGE_VERSION" || \
         die "VTune package $VTUNE_PACKAGE_VERSION was not installed"
+}
 
-    printf '%s\n' \
-        'kernel.perf_event_paranoid = 1' \
-        'kernel.kptr_restrict = 0' | \
-        "${ROOT_COMMAND[@]}" tee \
-            /etc/sysctl.d/99-gt-ecosystem-vtune.conf >/dev/null
-    "${ROOT_COMMAND[@]}" sysctl --system
+install_apt_system_packages() {
+    local installed_vtune_version=''
+    local keyring_file=/usr/share/keyrings/oneapi-archive-keyring.gpg
+    local repository_file=/etc/apt/sources.list.d/oneAPI.list
+    local repository_contents
+    local temporary_directory
+    local -a perf_packages=()
+
+    repository_contents='deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main'
+
+    "${ROOT_COMMAND[@]}" apt-get update
+    "${ROOT_COMMAND[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -y install \
+        ca-certificates \
+        curl \
+        gnupg
+
+    if apt-cache show "linux-tools-$(uname -r)" >/dev/null 2>&1; then
+        perf_packages=(linux-tools-common "linux-tools-$(uname -r)")
+    elif apt-cache show linux-tools-generic >/dev/null 2>&1; then
+        perf_packages=(linux-tools-common linux-tools-generic)
+    elif apt-cache show linux-perf >/dev/null 2>&1; then
+        perf_packages=(linux-perf)
+    else
+        die "Could not find a perf package for kernel $(uname -r)"
+    fi
+
+    "${ROOT_COMMAND[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -y install \
+        autoconf \
+        bison \
+        binutils \
+        build-essential \
+        cmake \
+        curl \
+        debianutils \
+        diffutils \
+        file \
+        flex \
+        git \
+        gzip \
+        libasound2-dev \
+        libcups2-dev \
+        libelf-dev \
+        libffi-dev \
+        libfontconfig1-dev \
+        libfreetype-dev \
+        libx11-dev \
+        libxext-dev \
+        libxi-dev \
+        libxrandr-dev \
+        libxrender-dev \
+        libxt-dev \
+        libxtst-dev \
+        ninja-build \
+        pkg-config \
+        procps \
+        python3 \
+        python3-pip \
+        python3-setuptools \
+        python3-venv \
+        python3-wheel \
+        sudo \
+        tar \
+        unzip \
+        wget \
+        xz-utils \
+        zip \
+        zlib1g-dev \
+        "${perf_packages[@]}"
+
+    if [[ ! -f "$keyring_file" ]] || \
+        [[ ! -f "$repository_file" ]] || \
+        ! grep -Fxq "$repository_contents" "$repository_file"; then
+        temporary_directory=$(mktemp -d)
+        trap 'rm -rf -- "$temporary_directory"' RETURN
+        curl --fail --location --retry 3 \
+            --output "$temporary_directory/intel-oneapi.asc" \
+            https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
+        gpg --batch --yes --dearmor \
+            --output "$temporary_directory/oneapi-archive-keyring.gpg" \
+            "$temporary_directory/intel-oneapi.asc"
+        "${ROOT_COMMAND[@]}" install -o root -g root -m 0644 \
+            "$temporary_directory/oneapi-archive-keyring.gpg" "$keyring_file"
+        printf '%s\n' "$repository_contents" | \
+            "${ROOT_COMMAND[@]}" tee "$repository_file" >/dev/null
+        rm -rf -- "$temporary_directory"
+        trap - RETURN
+    fi
+
+    "${ROOT_COMMAND[@]}" apt-get update
+    installed_vtune_version=$(dpkg-query -W -f='${Version}\n' \
+        intel-oneapi-vtune 2>/dev/null || true)
+    if [[ "$installed_vtune_version" == "$VTUNE_PACKAGE_VERSION" ]]; then
+        task "VTune package $VTUNE_PACKAGE_VERSION is already installed"
+    else
+        "${ROOT_COMMAND[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -y \
+            --allow-downgrades install \
+            "intel-oneapi-vtune=$VTUNE_PACKAGE_VERSION"
+    fi
+
+    dpkg-query -W -f='${Version}\n' intel-oneapi-vtune | \
+        grep -Fxq "$VTUNE_PACKAGE_VERSION" || \
+        die "VTune package $VTUNE_PACKAGE_VERSION was not installed"
+}
+
+install_system_packages() {
+    case "$PACKAGE_FAMILY" in
+        apt) install_apt_system_packages ;;
+        dnf) install_dnf_system_packages ;;
+        *) die "Unsupported package family: ${PACKAGE_FAMILY:-unknown}" ;;
+    esac
+    configure_vtune_kernel_settings
 }
 
 initialise_repositories() {
@@ -354,7 +456,7 @@ main() {
     export INDENT_LEVEL
 
     if [[ "$SKIP_SYSTEM_PACKAGES" == false ]]; then
-        run_step 'Validate the Rocky Linux host' validate_platform
+        run_step 'Validate the Linux host and package manager' validate_platform
         run_step 'Select root privileges' select_privilege_command
         run_step 'Install compiler, build, and VTune packages' \
             install_system_packages

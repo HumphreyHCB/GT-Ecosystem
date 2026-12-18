@@ -27,6 +27,33 @@ prepend_path_if_directory "$GT_TESTS_DIRECTORY/Tools/rebench/bin"
 prepend_path_if_directory '/opt/intel/oneapi/vtune/latest/bin64'
 export PATH
 
+detect_package_family() {
+    local distribution_id=''
+    local distribution_like=''
+
+    [[ $(uname -s) == Linux ]] || return 1
+    if [[ -r /etc/os-release ]]; then
+        # shellcheck disable=SC1091
+        source /etc/os-release
+        distribution_id=${ID:-}
+        distribution_like=${ID_LIKE:-}
+    fi
+
+    case " $distribution_id $distribution_like " in
+        *' debian '*)
+            command -v apt-get >/dev/null 2>&1 || return 1
+            printf 'apt\n'
+            ;;
+        *' rhel '*|*' fedora '*|*' centos '*)
+            command -v dnf >/dev/null 2>&1 || return 1
+            printf 'dnf\n'
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
 indent() {
     printf '%*s' $((INDENT_LEVEL * 4)) ''
 }

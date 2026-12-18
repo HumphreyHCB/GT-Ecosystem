@@ -2,13 +2,14 @@
 
 ## Supported and recommended host
 
-The installer currently supports Rocky Linux and compatible RHEL-family systems.
+The installer supports Ubuntu/Debian-family and Rocky/RHEL-family systems. It
+selects `apt-get` or `dnf` automatically.
 The experiment implementation is currently tied to Linux x86-64, Intel performance
 counters, and Intel VTune.
 
 | Requirement | Minimum checked by the scripts | Recommendation |
 | --- | --- | --- |
-| Operating system | Linux x86-64; Rocky/RHEL family for automatic installation | A dedicated Rocky Linux experiment machine |
+| Operating system | Linux x86-64; Ubuntu/Debian or Rocky/RHEL family for automatic installation | A dedicated Ubuntu or Rocky Linux experiment machine |
 | Processor | Two logical CPUs for Denoise; a count below four produces a warning | Intel CPU with at least four logical CPUs and stable `intel_pstate` controls |
 | Memory | Less than 16 GiB produces a warning | At least 16 GiB; avoid active swap during measurements |
 | Free disk | 30 GiB | More for retained run directories and repeated clean builds |
@@ -23,7 +24,8 @@ may build successfully while producing noisier measurements.
 
 `Tests/Install-Dependencies.sh` performs the following work:
 
-1. Installs the C/C++ and OpenJDK build toolchain, CMake, Ninja, Python tooling,
+1. Uses `apt-get` on Ubuntu/Debian-family systems or `dnf` on Rocky/RHEL-family
+   systems to install the C/C++ and OpenJDK build toolchain, CMake, Ninja, Python tooling,
    `perf`, libraries required by OpenJDK, and common archive utilities.
 2. Installs the known-working Intel VTune 2025.0 package. Newer VTune releases are
    not assumed to support older processors used by this project.
