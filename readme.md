@@ -29,8 +29,8 @@ and publishes a compact results directory with summaries, CSV data, and plots.
 
 ## Quick start
 
-The supported automated setup targets a clean Rocky Linux or compatible RHEL-family
-x86-64 machine with an Intel CPU.
+The supported automated setup targets a clean Ubuntu/Debian-family or Rocky/RHEL-family
+x86-64 machine with an Intel CPU. It selects `apt-get` or `dnf` automatically.
 
 ```bash
 git clone https://github.com/HumphreyHCB/GT-Ecosystem.git

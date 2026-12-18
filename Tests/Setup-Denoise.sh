@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Install, verify, and run commands with ReBench Denoise on Rocky Linux.
+# Install, verify, and run commands with ReBench Denoise on supported Linux hosts.
 
 set -Eeuo pipefail
 
@@ -164,16 +164,34 @@ installed_rebench_version() {
 }
 
 install_system_packages() {
-    command -v dnf >/dev/null 2>&1 || \
-        die 'Automatic package installation currently supports Rocky/RHEL-family Linux'
-    "${ROOT_COMMAND[@]}" dnf -y install \
-        git \
-        python3 \
-        python3-pip \
-        python3-setuptools \
-        python3-wheel \
-        sudo \
-        which
+    local package_family
+
+    package_family=$(detect_package_family) || \
+        die 'Automatic package installation requires apt-get or dnf on a supported Linux family'
+    case "$package_family" in
+        apt)
+            "${ROOT_COMMAND[@]}" apt-get update
+            "${ROOT_COMMAND[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -y install \
+                debianutils \
+                git \
+                python3 \
+                python3-pip \
+                python3-setuptools \
+                python3-venv \
+                python3-wheel \
+                sudo
+            ;;
+        dnf)
+            "${ROOT_COMMAND[@]}" dnf -y install \
+                git \
+                python3 \
+                python3-pip \
+                python3-setuptools \
+                python3-wheel \
+                sudo \
+                which
+            ;;
+    esac
 }
 
 install_rebench() {

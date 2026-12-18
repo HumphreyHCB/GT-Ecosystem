@@ -129,6 +129,7 @@ check_platform() {
     local architecture
     local cpu_vendor='unknown'
     local kptr_restrict=''
+    local package_family=''
     local paranoid=''
 
     architecture=$(uname -m)
@@ -136,6 +137,12 @@ check_platform() {
         check_pass 'Linux x86_64 host'
     else
         check_fail "Expected Linux x86_64, found $(uname -s) $architecture"
+    fi
+
+    if package_family=$(detect_package_family); then
+        check_pass "Supported system package family detected: $package_family"
+    else
+        check_warn 'Host is outside the automatic apt-get/dnf installation families'
     fi
 
     if [[ -r /proc/cpuinfo ]]; then
